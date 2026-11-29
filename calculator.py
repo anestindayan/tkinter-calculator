@@ -1,5 +1,5 @@
 import re
-from tkinter import Tk, Frame, Label, Canvas, StringVar
+from tkinter import Tk, Frame, Label, Entry, Canvas, StringVar
 
 
 class RoundButton(Canvas):
@@ -86,6 +86,7 @@ class Calculator:
     BG_DISPLAY = "#1A1A1E"
     FG_DISPLAY = "#FFFFFF"
     FG_HISTORY = "#8E8E93"
+    CURSOR_COLOR = "#FF9F0A"
 
     BTN_NUM = "#26262B"
     BTN_NUM_HOVER = "#35353D"
@@ -133,16 +134,28 @@ class Calculator:
         )
         self.history_label.pack(fill="x")
 
-        self.display_label = Label(
+        # Interactive Entry with movable cursor (index bar)
+        self.display_entry = Entry(
             display_frame,
             textvariable=self.equation,
             font=("Segoe UI", 38, "bold"),
             bg=self.BG_DISPLAY,
             fg=self.FG_DISPLAY,
-            anchor="e",
-            pady=6,
+            insertbackground=self.CURSOR_COLOR,
+            insertwidth=2,
+            selectbackground=self.BTN_OP,
+            selectforeground="#FFFFFF",
+            justify="right",
+            bd=0,
+            highlightthickness=0,
         )
-        self.display_label.pack(fill="x")
+        self.display_entry.pack(fill="x", pady=6)
+        self.display_entry.icursor("end")
+        self.display_entry.focus_set()
+
+        # Clicking inside the display lets you edit the result instead of wiping it
+        self.display_entry.bind("<Button-1>", self._on_display_click)
+        self.display_entry.bind("<Key>", self.handle_key)
 
         # Button grid
         grid_frame = Frame(master, bg=self.BG_MAIN, padx=10, pady=10)
@@ -193,16 +206,13 @@ class Calculator:
             )
             btn.grid(row=row, column=col, sticky="nsew", padx=4, pady=4)
 
-        # Keyboard support
-        master.bind("<Return>", lambda e: self.solve())
-        master.bind("<BackSpace>", lambda e: self.backspace())
-        master.bind("<Escape>", lambda e: self.clear())
-        master.bind("<Key>", self.handle_key)
+    def _on_display_click(self, _):
+        self.just_evaluated = False
 
     def _format_expression(self, expr):
         return expr.replace("*", "×").replace("/", "÷").replace("-", "−")
 
-    def _update_display(self):
+    def _update_display(self, cursor_pos=None):
         text = self._format_expression(self.entry_value) if self.entry_value else "0"
         self.equation.set(text)
 
@@ -213,40 +223,116 @@ class Calculator:
             size = 28
         else:
             size = 20
-        self.display_label.config(font=("Segoe UI", size, "bold"))
+        self.display_entry.config(font=("Segoe UI", size, "bold"))
+
+        if cursor_pos is None:
+            cursor_pos = len(text)
+        self.display_entry.icursor(cursor_pos)
+        self.display_entry.xview(cursor_pos)
+        self.display_entry.focus_set()
 
     def handle_key(self, event):
-        if event.char in "0123456789.+-*/()%":
+        # Allow cursor movement and modifier keys natively
+        if event.keysym in ("Left", "Right", "Home", "End", "Shift_L", "Shift_R", "Control_L", "Control_R"):
+            if event.keysym in ("Left", "Right", "Home", "End"):
+                self.just_evaluated = False
+            return None
+
+        # Allow Ctrl+A (select all) and Ctrl+C (copy)
+        if (event.state & 0x4) and event.keysym.lower() in ("a", "c"):
+            return None
+
+        if event.keysym in ("Return", "KP_Enter"):
+            self.solve()
+            return "break"
+        if event.keysym == "BackSpace":
+            self.backspace()
+            return "break"
+        if event.keysym == "Delete":
+            self.delete_forward()
+            return "break"
+        if event.keysym == "Escape":
+            self.clear()
+            return "break"
+        if event.char and event.char in "0123456789.+-*/()%":
             self.show(event.char)
+            return "break"
+
+        # Block letters and other invalid characters
+        return "break"
 
     def show(self, value):
+        value = str(value)
         if self.just_evaluated:
             if value not in "+-*/%":
                 self.entry_value = ""
                 self.history.set("")
             self.just_evaluated = False
 
-        self.entry_value += str(value)
-        self._update_display()
+        if not self.entry_value:
+            self.entry_value = value
+            self._update_display(cursor_pos=len(value))
+            return
+
+        if self.display_entry.selection_present():
+            start = self.display_entry.index("sel.first")
+            end = self.display_entry.index("sel.last")
+            self.entry_value = self.entry_value[:start] + value + self.entry_value[end:]
+            new_pos = start + len(value)
+        else:
+            pos = self.display_entry.index("insert")
+            self.entry_value = self.entry_value[:pos] + value + self.entry_value[pos:]
+            new_pos = pos + len(value)
+
+        self._update_display(cursor_pos=new_pos)
 
     def smart_parenthesis(self):
-        open_count = self.entry_value.count("(")
-        close_count = self.entry_value.count(")")
-        if open_count > close_count and self.entry_value and self.entry_value[-1] in "0123456789)%":
+        pos = self.display_entry.index("insert") if self.entry_value else 0
+        prefix = self.entry_value[:pos]
+        open_count = prefix.count("(")
+        close_count = prefix.count(")")
+        if open_count > close_count and prefix and prefix[-1] in "0123456789)%":
             self.show(")")
         else:
             self.show("(")
 
     def backspace(self):
         self.just_evaluated = False
-        self.entry_value = self.entry_value[:-1]
-        self._update_display()
+        if not self.entry_value:
+            return
+
+        if self.display_entry.selection_present():
+            start = self.display_entry.index("sel.first")
+            end = self.display_entry.index("sel.last")
+            self.entry_value = self.entry_value[:start] + self.entry_value[end:]
+            self._update_display(cursor_pos=start)
+        else:
+            pos = self.display_entry.index("insert")
+            if pos > 0:
+                self.entry_value = self.entry_value[:pos - 1] + self.entry_value[pos:]
+                self._update_display(cursor_pos=pos - 1)
+
+    def delete_forward(self):
+        self.just_evaluated = False
+        if not self.entry_value:
+            return
+
+        if self.display_entry.selection_present():
+            start = self.display_entry.index("sel.first")
+            end = self.display_entry.index("sel.last")
+            self.entry_value = self.entry_value[:start] + self.entry_value[end:]
+            self._update_display(cursor_pos=start)
+        else:
+            pos = self.display_entry.index("insert")
+            if pos < len(self.entry_value):
+                self.entry_value = self.entry_value[:pos] + self.entry_value[pos + 1:]
+                self._update_display(cursor_pos=pos)
 
     def clear(self):
         self.entry_value = ""
         self.history.set("")
         self.just_evaluated = False
-        self._update_display()
+        self._update_display(cursor_pos=1)
 
     def solve(self):
         if not self.entry_value:
@@ -263,13 +349,14 @@ class Calculator:
             self.history.set(f"{self._format_expression(self.entry_value)} =")
             self.entry_value = str(result)
             self.just_evaluated = True
-            self._update_display()
+            self._update_display(cursor_pos=len(self.entry_value))
         except Exception:
             self.history.set("")
             self.entry_value = ""
             self.just_evaluated = False
             self.equation.set("Error")
-            self.display_label.config(font=("Segoe UI", 38, "bold"))
+            self.display_entry.config(font=("Segoe UI", 38, "bold"))
+            self.display_entry.icursor("end")
 
 
 if __name__ == "__main__":
