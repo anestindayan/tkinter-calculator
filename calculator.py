@@ -34,6 +34,21 @@ class RoundButton(Canvas):
         self.bind("<ButtonPress-1>", self._on_press)
         self.bind("<ButtonRelease-1>", self._on_release)
 
+    def set_theme(self, canvas_bg, bg, hover_bg, press_bg, fg, text=None):
+        """Update button colors (and optionally label) for theme switching."""
+        self.config(bg=canvas_bg)
+        self.default_bg = bg
+        self.hover_bg = hover_bg
+        self.press_bg = press_bg
+        self.fg = fg
+        if text is not None:
+            self.text = text
+
+        if self._shape_id:
+            self.itemconfig(self._shape_id, fill=self.hover_bg if self._hovered else self.default_bg)
+        if self._text_id:
+            self.itemconfig(self._text_id, fill=self.fg, text=self.text)
+
     def _draw(self, event=None):
         self.delete("all")
         w, h = self.winfo_width(), self.winfo_height()
@@ -81,69 +96,93 @@ class RoundButton(Canvas):
 
 
 class Calculator:
-    # Modern dark theme palette
-    BG_MAIN = "#121214"
-    BG_DISPLAY = "#1A1A1E"
-    FG_DISPLAY = "#FFFFFF"
-    FG_HISTORY = "#8E8E93"
-    CURSOR_COLOR = "#FF9F0A"
-
-    BTN_NUM = "#26262B"
-    BTN_NUM_HOVER = "#35353D"
-    BTN_NUM_PRESS = "#45454F"
-    FG_NUM = "#FFFFFF"
-
-    BTN_FUNC = "#3A3A42"
-    BTN_FUNC_HOVER = "#4C4C56"
-    BTN_FUNC_PRESS = "#5E5E6A"
-    FG_FUNC = "#F2F2F7"
-
-    BTN_CLEAR = "#E5484D"
-    BTN_CLEAR_HOVER = "#F25D62"
-    BTN_CLEAR_PRESS = "#C7383D"
-    FG_CLEAR = "#FFFFFF"
-
-    BTN_OP = "#FF9F0A"
-    BTN_OP_HOVER = "#FFB340"
-    BTN_OP_PRESS = "#D98200"
-    FG_OP = "#FFFFFF"
+    THEMES = {
+        "dark": {
+            "BG_MAIN": "#121214",
+            "BG_DISPLAY": "#1A1A1E",
+            "FG_DISPLAY": "#FFFFFF",
+            "FG_HISTORY": "#8E8E93",
+            "CURSOR_COLOR": "#FF9F0A",
+            "num": ("#26262B", "#35353D", "#45454F", "#FFFFFF"),
+            "func": ("#3A3A42", "#4C4C56", "#5E5E6A", "#F2F2F7"),
+            "clear": ("#E5484D", "#F25D62", "#C7383D", "#FFFFFF"),
+            "op": ("#FF9F0A", "#FFB340", "#D98200", "#FFFFFF"),
+            "theme_btn": ("#3A3A42", "#4C4C56", "#5E5E6A", "#F2F2F7"),
+            "toggle_text": "☀  Light",
+        },
+        "light": {
+            "BG_MAIN": "#EBF5FA",
+            "BG_DISPLAY": "#FFFFFF",
+            "FG_DISPLAY": "#002636",
+            "FG_HISTORY": "#5C8CA4",
+            "CURSOR_COLOR": "#0096C7",
+            "num": ("#FFFFFF", "#D6EAF5", "#B8DFF2", "#002636"),
+            "func": ("#CAF0F8", "#ADE8F4", "#90E0EF", "#023E8A"),
+            "clear": ("#E63946", "#F25461", "#C92A37", "#FFFFFF"),
+            "op": ("#0096C7", "#00B4D8", "#0077B6", "#FFFFFF"),
+            "theme_btn": ("#0096C7", "#00B4D8", "#0077B6", "#FFFFFF"),
+            "toggle_text": "☾  Dark",
+        },
+    }
 
     def __init__(self, master):
         self.master = master
+        self.current_theme = "dark"
+        t = self.THEMES[self.current_theme]
+
         master.title("Calculator")
-        master.geometry("360x540")
-        master.config(bg=self.BG_MAIN)
+        master.geometry("360x575")
+        master.config(bg=t["BG_MAIN"])
         master.resizable(width=False, height=False)
 
         self.equation = StringVar(master, value="0")
         self.history = StringVar(master, value="")
         self.entry_value = ""
         self.just_evaluated = False
+        self.calc_buttons = []
+
+        # Top bar with theme toggle
+        self.top_bar = Frame(master, bg=t["BG_MAIN"], padx=14, pady=8)
+        self.top_bar.pack(fill="x")
+
+        self.theme_btn = RoundButton(
+            self.top_bar,
+            text=t["toggle_text"],
+            bg=t["theme_btn"][0],
+            hover_bg=t["theme_btn"][1],
+            press_bg=t["theme_btn"][2],
+            fg=t["theme_btn"][3],
+            command=self.toggle_theme,
+            font=("Segoe UI", 10, "bold"),
+            radius=12,
+        )
+        self.theme_btn.config(width=92, height=30)
+        self.theme_btn.pack(side="right")
 
         # Display panel
-        display_frame = Frame(master, bg=self.BG_DISPLAY, padx=20, pady=18)
-        display_frame.pack(fill="x", padx=14, pady=(14, 6))
+        self.display_frame = Frame(master, bg=t["BG_DISPLAY"], padx=20, pady=18)
+        self.display_frame.pack(fill="x", padx=14, pady=(2, 6))
 
         self.history_label = Label(
-            display_frame,
+            self.display_frame,
             textvariable=self.history,
             font=("Segoe UI", 13),
-            bg=self.BG_DISPLAY,
-            fg=self.FG_HISTORY,
+            bg=t["BG_DISPLAY"],
+            fg=t["FG_HISTORY"],
             anchor="e",
         )
         self.history_label.pack(fill="x")
 
         # Interactive Entry with movable cursor (index bar)
         self.display_entry = Entry(
-            display_frame,
+            self.display_frame,
             textvariable=self.equation,
             font=("Segoe UI", 38, "bold"),
-            bg=self.BG_DISPLAY,
-            fg=self.FG_DISPLAY,
-            insertbackground=self.CURSOR_COLOR,
+            bg=t["BG_DISPLAY"],
+            fg=t["FG_DISPLAY"],
+            insertbackground=t["CURSOR_COLOR"],
             insertwidth=2,
-            selectbackground=self.BTN_OP,
+            selectbackground=t["op"][0],
             selectforeground="#FFFFFF",
             justify="right",
             bd=0,
@@ -158,45 +197,46 @@ class Calculator:
         self.display_entry.bind("<Key>", self.handle_key)
 
         # Button grid
-        grid_frame = Frame(master, bg=self.BG_MAIN, padx=10, pady=10)
-        grid_frame.pack(expand=True, fill="both")
+        self.grid_frame = Frame(master, bg=t["BG_MAIN"], padx=10, pady=10)
+        self.grid_frame.pack(expand=True, fill="both")
 
-        # (label, row, col, bg, hover, press, fg, command)
+        # (label, row, col, role, command)
         buttons = [
-            ("AC",  0, 0, self.BTN_CLEAR, self.BTN_CLEAR_HOVER, self.BTN_CLEAR_PRESS, self.FG_CLEAR, self.clear),
-            ("⌫",   0, 1, self.BTN_FUNC,  self.BTN_FUNC_HOVER,  self.BTN_FUNC_PRESS,  self.FG_FUNC,  self.backspace),
-            ("( )", 0, 2, self.BTN_FUNC,  self.BTN_FUNC_HOVER,  self.BTN_FUNC_PRESS,  self.FG_FUNC,  self.smart_parenthesis),
-            ("÷",   0, 3, self.BTN_OP,    self.BTN_OP_HOVER,    self.BTN_OP_PRESS,    self.FG_OP,    lambda: self.show("/")),
+            ("AC",  0, 0, "clear", self.clear),
+            ("⌫",   0, 1, "func",  self.backspace),
+            ("( )", 0, 2, "func",  self.smart_parenthesis),
+            ("÷",   0, 3, "op",    lambda: self.show("/")),
 
-            ("7",   1, 0, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("7")),
-            ("8",   1, 1, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("8")),
-            ("9",   1, 2, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("9")),
-            ("×",   1, 3, self.BTN_OP,    self.BTN_OP_HOVER,    self.BTN_OP_PRESS,    self.FG_OP,    lambda: self.show("*")),
+            ("7",   1, 0, "num",   lambda: self.show("7")),
+            ("8",   1, 1, "num",   lambda: self.show("8")),
+            ("9",   1, 2, "num",   lambda: self.show("9")),
+            ("×",   1, 3, "op",    lambda: self.show("*")),
 
-            ("4",   2, 0, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("4")),
-            ("5",   2, 1, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("5")),
-            ("6",   2, 2, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("6")),
-            ("−",   2, 3, self.BTN_OP,    self.BTN_OP_HOVER,    self.BTN_OP_PRESS,    self.FG_OP,    lambda: self.show("-")),
+            ("4",   2, 0, "num",   lambda: self.show("4")),
+            ("5",   2, 1, "num",   lambda: self.show("5")),
+            ("6",   2, 2, "num",   lambda: self.show("6")),
+            ("−",   2, 3, "op",    lambda: self.show("-")),
 
-            ("1",   3, 0, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("1")),
-            ("2",   3, 1, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("2")),
-            ("3",   3, 2, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("3")),
-            ("+",   3, 3, self.BTN_OP,    self.BTN_OP_HOVER,    self.BTN_OP_PRESS,    self.FG_OP,    lambda: self.show("+")),
+            ("1",   3, 0, "num",   lambda: self.show("1")),
+            ("2",   3, 1, "num",   lambda: self.show("2")),
+            ("3",   3, 2, "num",   lambda: self.show("3")),
+            ("+",   3, 3, "op",    lambda: self.show("+")),
 
-            ("%",   4, 0, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("%")),
-            ("0",   4, 1, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show("0")),
-            (".",   4, 2, self.BTN_NUM,   self.BTN_NUM_HOVER,   self.BTN_NUM_PRESS,   self.FG_NUM,   lambda: self.show(".")),
-            ("=",   4, 3, self.BTN_OP,    self.BTN_OP_HOVER,    self.BTN_OP_PRESS,    self.FG_OP,    self.solve),
+            ("%",   4, 0, "num",   lambda: self.show("%")),
+            ("0",   4, 1, "num",   lambda: self.show("0")),
+            (".",   4, 2, "num",   lambda: self.show(".")),
+            ("=",   4, 3, "op",    self.solve),
         ]
 
         for i in range(5):
-            grid_frame.rowconfigure(i, weight=1, uniform="row")
+            self.grid_frame.rowconfigure(i, weight=1, uniform="row")
         for j in range(4):
-            grid_frame.columnconfigure(j, weight=1, uniform="col")
+            self.grid_frame.columnconfigure(j, weight=1, uniform="col")
 
-        for text, row, col, bg, hover, press, fg, cmd in buttons:
+        for text, row, col, role, cmd in buttons:
+            bg, hover, press, fg = t[role]
             btn = RoundButton(
-                grid_frame,
+                self.grid_frame,
                 text=text,
                 bg=bg,
                 hover_bg=hover,
@@ -205,6 +245,39 @@ class Calculator:
                 command=cmd,
             )
             btn.grid(row=row, column=col, sticky="nsew", padx=4, pady=4)
+            self.calc_buttons.append((btn, role))
+
+    def toggle_theme(self):
+        self.current_theme = "light" if self.current_theme == "dark" else "dark"
+        self.apply_theme(self.current_theme)
+
+    def apply_theme(self, theme_name):
+        t = self.THEMES[theme_name]
+
+        self.master.config(bg=t["BG_MAIN"])
+        self.top_bar.config(bg=t["BG_MAIN"])
+        self.grid_frame.config(bg=t["BG_MAIN"])
+        self.display_frame.config(bg=t["BG_DISPLAY"])
+        self.history_label.config(bg=t["BG_DISPLAY"], fg=t["FG_HISTORY"])
+        self.display_entry.config(
+            bg=t["BG_DISPLAY"],
+            fg=t["FG_DISPLAY"],
+            insertbackground=t["CURSOR_COLOR"],
+            selectbackground=t["op"][0],
+        )
+
+        self.theme_btn.set_theme(
+            canvas_bg=t["BG_MAIN"],
+            bg=t["theme_btn"][0],
+            hover_bg=t["theme_btn"][1],
+            press_bg=t["theme_btn"][2],
+            fg=t["theme_btn"][3],
+            text=t["toggle_text"],
+        )
+
+        for btn, role in self.calc_buttons:
+            bg, hover, press, fg = t[role]
+            btn.set_theme(t["BG_MAIN"], bg, hover, press, fg)
 
     def _on_display_click(self, _):
         self.just_evaluated = False
